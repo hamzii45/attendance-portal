@@ -80,27 +80,33 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Install Trivy
-        uses: aquasecurity/setup-trivy@v0.2.2
+      - name: Run Trivy scan (JSON output)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          scanners: "vuln,secret,misconfig"
+          severity: "CRITICAL,HIGH"
+          skip-dirs: "**/node_modules,frontend/build,backend/dist"
+          skip-files: "frontend/package-lock.json"
+          exit-code: "0"
+          format: "json"
+          output: "trivy-report.json"
 
-      - name: Run Trivy scan (compact log)
+      - name: Print compact Trivy summary and enforce gate
         run: |
-          set -o pipefail
-          trivy fs . \
-            --scanners vuln,secret,misconfig \
-            --severity CRITICAL,HIGH \
-            --skip-dirs "**/node_modules,frontend/build,backend/dist" \
-            --skip-files "frontend/package-lock.json" \
-            --exit-code 1 \
-            --format json \
-            -o trivy-report.json
-
-          jq -r '
-            .Results[]? |
-            select((.Vulnerabilities // []) | length > 0) |
-            "Target: \(.Target) — \(.Vulnerabilities | length) HIGH/CRITICAL findings",
-            (.Vulnerabilities[]? | "  - [\(.Severity)] \(.PkgName) \(.InstalledVersion) -> \(.VulnerabilityID) (fixed: \(.FixedVersion // "none"))")
-          ' trivy-report.json
+          set -euo pipefail
+          COUNT=$(jq '[.Results[]?.Vulnerabilities // [] | length] | add // 0' trivy-report.json)
+          echo "Trivy CRITICAL/HIGH vulnerability count: ${COUNT}"
+          if [ "${COUNT}" -gt 0 ]; then
+            jq -r '
+              .Results[]? |
+              select((.Vulnerabilities // []) | length > 0) |
+              "Target: \(.Target)",
+              (.Vulnerabilities[]? | "  - [\(.Severity)] \(.PkgName) \(.InstalledVersion) -> \(.VulnerabilityID) (fixed: \(.FixedVersion // "none"))")
+            ' trivy-report.json
+            exit 1
+          fi
           rm -f trivy-report.json
 
   sbom-generation:
