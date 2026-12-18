@@ -2,17 +2,17 @@
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import authRouter from '../src/routes/auth';
-import pool from '../src/config/database';
+import authRouter from '../../backend/src/routes/auth';
+import pool from '../../backend/src/config/database';
 
-jest.mock('../src/config/database', () => ({
+jest.mock('../../backend/src/config/database', () => ({
   __esModule: true,
   default: {
     query: jest.fn(),
   },
 }));
 
-jest.mock('../src/config/env', () => ({
+jest.mock('../../backend/src/config/env', () => ({
   appConfig: () => ({
     jwtSecret: 'test-jwt-secret',
   }),
@@ -177,3 +177,4 @@ describe('Auth Routes', () => {
     });
   });
 });
+
