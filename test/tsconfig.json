@@ -1,0 +1,12 @@
+﻿{
+  "extends": "../backend/tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "rootDir": ".",
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "typeRoots": ["../backend/node_modules/@types"],
+    "types": ["jest", "node"]
+  },
+  "include": ["test/**/*.ts", "backend/src/**/*.ts"]
+}
