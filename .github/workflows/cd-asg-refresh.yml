@@ -1,0 +1,114 @@
+﻿name: CD - Refresh Frontend & Backend ASGs
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_ref:
+        description: "Git SHA or branch/tag to record in release metadata"
+        required: true
+        default: "main"
+      backend_ami_id:
+        description: "Optional new Backend Golden AMI ID (leave blank to keep current LT AMI)"
+        required: false
+        default: ""
+      frontend_ami_id:
+        description: "Optional new Frontend Golden AMI ID (leave blank to keep current LT AMI)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AWS_REGION: ap-southeast-2
+  NODE_VERSION: "22"
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: "npm"
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Build Backend
+        working-directory: backend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build Frontend (strict CI=true)
+        working-directory: frontend
+        env:
+          CI: "true"
+        run: |
+          npm ci
+          npm run build
+
+      - name: Package Release Artifacts
+        run: |
+          mkdir -p artifacts
+          tar -czf artifacts/backend-${GITHUB_SHA::7}.tar.gz -C backend dist package.json package-lock.json db
+          tar -czf artifacts/frontend-${GITHUB_SHA::7}.tar.gz -C frontend build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: attendance-release-${{ github.sha }}
+          path: artifacts/*.tar.gz
+          retention-days: 7
+
+  deploy-asgs:
+    needs: build-and-verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure AWS Credentials (OIDC recommended)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_CD_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Bump Backend Launch Template (if AMI provided)
+        if: inputs.backend_ami_id != ''
+        run: |
+          LT_ID="${{ secrets.BACKEND_LT_ID }}"
+          BASE_VER=$(aws ec2 describe-launch-templates --launch-template-ids "$LT_ID" --query 'LaunchTemplates[0].DefaultVersionNumber' --output text)
+          NEW_VER=$(aws ec2 create-launch-template-version \
+            --launch-template-id "$LT_ID" \
+            --source-version "$BASE_VER" \
+            --launch-template-data "{\"ImageId\":\"${{ inputs.backend_ami_id }}\"}" \
+            --query 'LaunchTemplateVersion.VersionNumber' --output text)
+          aws ec2 modify-launch-template --launch-template-id "$LT_ID" --default-version "$NEW_VER"
+
+      - name: Bump Frontend Launch Template (if AMI provided)
+        if: inputs.frontend_ami_id != ''
+        run: |
+          LT_ID="${{ secrets.FRONTEND_LT_ID }}"
+          BASE_VER=$(aws ec2 describe-launch-templates --launch-template-ids "$LT_ID" --query 'LaunchTemplates[0].DefaultVersionNumber' --output text)
+          NEW_VER=$(aws ec2 create-launch-template-version \
+            --launch-template-id "$LT_ID" \
+            --source-version "$BASE_VER" \
+            --launch-template-data "{\"ImageId\":\"${{ inputs.frontend_ami_id }}\"}" \
+            --query 'LaunchTemplateVersion.VersionNumber' --output text)
+          aws ec2 modify-launch-template --launch-template-id "$LT_ID" --default-version "$NEW_VER"
+
+      - name: Start Backend ASG Instance Refresh
+        if: secrets.BACKEND_ASG_NAME != ''
+        run: |
+          aws autoscaling start-instance-refresh \
+            --auto-scaling-group-name "${{ secrets.BACKEND_ASG_NAME }}" \
+            --preferences '{"MinHealthyPercentage":50,"InstanceWarmup":120}'
+
+      - name: Start Frontend ASG Instance Refresh
+        run: |
+          aws autoscaling start-instance-refresh \
+            --auto-scaling-group-name "${{ secrets.FRONTEND_ASG_NAME }}" \
+            --preferences '{"MinHealthyPercentage":50,"InstanceWarmup":90}'
