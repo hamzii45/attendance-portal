@@ -101,10 +101,12 @@ jobs:
           aws ec2 modify-launch-template --launch-template-id "$LT_ID" --default-version "$NEW_VER"
 
       - name: Start Backend ASG Instance Refresh
-        if: secrets.BACKEND_ASG_NAME != ''
+        if: env.BACKEND_ASG_NAME != ''
+        env:
+          BACKEND_ASG_NAME: ${{ secrets.BACKEND_ASG_NAME }}
         run: |
           aws autoscaling start-instance-refresh \
-            --auto-scaling-group-name "${{ secrets.BACKEND_ASG_NAME }}" \
+            --auto-scaling-group-name "$BACKEND_ASG_NAME" \
             --preferences '{"MinHealthyPercentage":50,"InstanceWarmup":120}'
 
       - name: Start Frontend ASG Instance Refresh
