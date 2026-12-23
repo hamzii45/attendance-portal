@@ -36,7 +36,7 @@ jobs:
       - name: Stage in S3
         run: |
           KEY="releases/app-${GITHUB_SHA}.tgz"
-          aws s3 cp /tmp/app.tgz "s3://${S3_BUCKET}/${KEY}" --region "${AWS_REGION}"
+              \"aws s3 cp 's3://${S3_BUCKET}/${S3_KEY}' /tmp/app.tgz --region '${AWS_REGION}'\",
           echo "S3_KEY=${KEY}" >> "$GITHUB_ENV"
 
       - name: Deploy via SSM and restart service
@@ -47,7 +47,7 @@ jobs:
             --document-name "AWS-RunShellScript" \
             --parameters "commands=[
               \"set -e\",
-              \"aws s3 cp "s3://${S3_BUCKET}/${S3_KEY}" /tmp/app.tgz --region "${AWS_REGION}"\",
+              \"aws s3 cp 's3://${S3_BUCKET}/${S3_KEY}' /tmp/app.tgz --region '${AWS_REGION}'\",
               \"mkdir -p /opt/attendance-app\",
               \"tar -xzf /tmp/app.tgz -C /opt/attendance-app\",
               \"chown -R ubuntu:ubuntu /opt/attendance-app\",
