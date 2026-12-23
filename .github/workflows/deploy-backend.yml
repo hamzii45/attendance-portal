@@ -1,4 +1,4 @@
-﻿name: Deploy Attendance Backend
+name: Deploy Attendance Backend
 
 on:
   push:
@@ -41,14 +41,13 @@ jobs:
 
       - name: Deploy via SSM and restart service
         run: |
-          URL=$(aws s3 presign "s3://${S3_BUCKET}/${S3_KEY}" --expires-in 900 --region "${AWS_REGION}")
           CMD_ID=$(aws ssm send-command \
             --region "${AWS_REGION}" \
             --instance-ids "${EC2_INSTANCE_ID}" \
             --document-name "AWS-RunShellScript" \
             --parameters "commands=[
               \"set -e\",
-              \"curl -fsSL '${URL}' -o /tmp/app.tgz\",
+              \"aws s3 cp "s3://${S3_BUCKET}/${S3_KEY}" /tmp/app.tgz --region "${AWS_REGION}"\",
               \"mkdir -p /opt/attendance-app\",
               \"tar -xzf /tmp/app.tgz -C /opt/attendance-app\",
               \"chown -R ubuntu:ubuntu /opt/attendance-app\",
