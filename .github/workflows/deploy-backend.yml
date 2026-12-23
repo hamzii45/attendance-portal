@@ -1,99 +1,99 @@
 name: Deploy Attendance Backend
 
 on:
-push:
-branches:
-  - main
+  push:
+    branches:
+      - main
 
 permissions:
-id-token: write
-contents: read
+  id-token: write
+  contents: read
 
 env:
-AWS_REGION: ap-southeast-2
-S3_BUCKET: attendance-pg-backups-291751120693-apse2
-EC2_INSTANCE_ID: i-0f0d95bdcae099244
-TG_ARN: arn:aws:elasticloadbalancing:ap-southeast-2:291751120693:targetgroup/attendance-backend-tg/05ef864fdf1567fa
+  AWS_REGION: ap-southeast-2
+  S3_BUCKET: attendance-pg-backups-291751120693-apse2
+  EC2_INSTANCE_ID: i-0f0d95bdcae099244
+  TG_ARN: arn:aws:elasticloadbalancing:ap-southeast-2:291751120693:targetgroup/attendance-backend-tg/05ef864fdf1567fa
 
 jobs:
-deploy:
-runs-on: ubuntu-latest
-steps:
-  - name: Checkout
-    uses: actions/checkout@v4
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
-  - name: Configure AWS credentials (OIDC)
-    uses: aws-actions/configure-aws-credentials@v4
-    with:
-      role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
-      aws-region: ${{ env.AWS_REGION }}
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
 
-  - name: Package release tarball
-    run: |
-      tar -czf /tmp/app.tgz -C backend .
-      tar -tzf /tmp/app.tgz
+      - name: Package release tarball
+        run: |
+          tar -czf /tmp/app.tgz -C backend .
+          tar -tzf /tmp/app.tgz
 
-  - name: Stage in S3
-    run: |
-      KEY="releases/app-${GITHUB_SHA}.tgz"
-      aws s3 cp /tmp/app.tgz "s3://${S3_BUCKET}/${KEY}" --region "${AWS_REGION}"
-      echo "S3_KEY=${KEY}" >> "$GITHUB_ENV"
+      - name: Stage in S3
+        run: |
+          KEY="releases/app-${GITHUB_SHA}.tgz"
+          aws s3 cp /tmp/app.tgz "s3://${S3_BUCKET}/${KEY}" --region "${AWS_REGION}"
+          echo "S3_KEY=${KEY}" >> "$GITHUB_ENV"
 
-  - name: Deploy via SSM and restart service
-    run: |
-      test -n "${S3_KEY}"
-      python3 - <<'EOF' > /tmp/ssm-params.json
-      import json, os
-      payload = {
-          "commands": [
-              "set -e",
-              f"aws s3 cp s3://{os.environ['S3_BUCKET']}/{os.environ['S3_KEY']} /tmp/app.tgz --region {os.environ['AWS_REGION']}",
-              "mkdir -p /opt/attendance-app",
-              "tar -xzf /tmp/app.tgz -C /opt/attendance-app",
-              "chown -R ubuntu:ubuntu /opt/attendance-app",
-              "cd /opt/attendance-app && ([ -f package-lock.json ] && npm ci --omit=dev || npm install --omit=dev || true)",
-              "systemctl daemon-reload",
-              "systemctl restart attendance-app.service",
-              "sleep 2",
-              "systemctl is-active attendance-app.service",
-              "curl -fsS -m 5 http://127.0.0.1:3000/api/health"
-          ]
-      }
-      print(json.dumps(payload))
-      EOF
+      - name: Deploy via SSM and restart service
+        run: |
+          test -n "${S3_KEY}"
+          python3 - <<'EOF' > /tmp/ssm-params.json
+          import json, os
+          payload = {
+              "commands": [
+                  "set -e",
+                  f"aws s3 cp s3://{os.environ['S3_BUCKET']}/{os.environ['S3_KEY']} /tmp/app.tgz --region {os.environ['AWS_REGION']}",
+                  "mkdir -p /opt/attendance-app",
+                  "tar -xzf /tmp/app.tgz -C /opt/attendance-app",
+                  "chown -R ubuntu:ubuntu /opt/attendance-app",
+                  "cd /opt/attendance-app && ([ -f package-lock.json ] && npm ci --omit=dev || npm install --omit=dev || true)",
+                  "systemctl daemon-reload",
+                  "systemctl restart attendance-app.service",
+                  "sleep 2",
+                  "systemctl is-active attendance-app.service",
+                  "curl -fsS -m 5 http://127.0.0.1:3000/api/health"
+              ]
+          }
+          print(json.dumps(payload))
+          EOF
 
-      CMD_ID=$(aws ssm send-command \
-        --region "${AWS_REGION}" \
-        --instance-ids "${EC2_INSTANCE_ID}" \
-        --document-name "AWS-RunShellScript" \
-        --parameters file:///tmp/ssm-params.json \
-        --query 'Command.CommandId' \
-        --output text)
-      echo "CMD_ID=${CMD_ID}"
-      aws ssm wait command-executed --region "${AWS_REGION}" --command-id "$CMD_ID" --instance-id "${EC2_INSTANCE_ID}" || true
-      aws ssm get-command-invocation --region "${AWS_REGION}" --command-id "$CMD_ID" --instance-id "${EC2_INSTANCE_ID}" \
-        --query '{Status:Status,ResponseCode:ResponseCode,Out:StandardOutputContent,Err:StandardErrorContent}'
-      STATUS=$(aws ssm get-command-invocation --region "${AWS_REGION}" --command-id "$CMD_ID" --instance-id "${EC2_INSTANCE_ID}" --query 'Status' --output text)
-      test "$STATUS" = "Success"
+          CMD_ID=$(aws ssm send-command \
+            --region "${AWS_REGION}" \
+            --instance-ids "${EC2_INSTANCE_ID}" \
+            --document-name "AWS-RunShellScript" \
+            --parameters file:///tmp/ssm-params.json \
+            --query 'Command.CommandId' \
+            --output text)
+          echo "CMD_ID=${CMD_ID}"
+          aws ssm wait command-executed --region "${AWS_REGION}" --command-id "$CMD_ID" --instance-id "${EC2_INSTANCE_ID}" || true
+          aws ssm get-command-invocation --region "${AWS_REGION}" --command-id "$CMD_ID" --instance-id "${EC2_INSTANCE_ID}" \
+            --query '{Status:Status,ResponseCode:ResponseCode,Out:StandardOutputContent,Err:StandardErrorContent}'
+          STATUS=$(aws ssm get-command-invocation --region "${AWS_REGION}" --command-id "$CMD_ID" --instance-id "${EC2_INSTANCE_ID}" --query 'Status' --output text)
+          test "$STATUS" = "Success"
 
-  - name: Ensure target is registered and clean S3 artifact
-    run: |
-      aws elbv2 register-targets \
-        --region "${AWS_REGION}" \
-        --target-group-arn "${TG_ARN}" \
-        --targets "Id=${EC2_INSTANCE_ID},Port=3000"
-      for i in $(seq 1 24); do
-        STATE=$(aws elbv2 describe-target-health \
-          --region "${AWS_REGION}" \
-          --target-group-arn "${TG_ARN}" \
-          --targets "Id=${EC2_INSTANCE_ID},Port=3000" \
-          --query 'TargetHealthDescriptions[0].TargetHealth.State' \
-          --output text)
-        echo "Target state: ${STATE}"
-        if [ "${STATE}" = "healthy" ]; then
-          break
-        fi
-        sleep 5
-      done
-      test "${STATE}" = "healthy"
-      aws s3 rm "s3://${S3_BUCKET}/${S3_KEY}" --region "${AWS_REGION}"
+      - name: Ensure target is registered and clean S3 artifact
+        run: |
+          aws elbv2 register-targets \
+            --region "${AWS_REGION}" \
+            --target-group-arn "${TG_ARN}" \
+            --targets "Id=${EC2_INSTANCE_ID},Port=3000"
+          for i in $(seq 1 24); do
+            STATE=$(aws elbv2 describe-target-health \
+              --region "${AWS_REGION}" \
+              --target-group-arn "${TG_ARN}" \
+              --targets "Id=${EC2_INSTANCE_ID},Port=3000" \
+              --query 'TargetHealthDescriptions[0].TargetHealth.State' \
+              --output text)
+            echo "Target state: ${STATE}"
+            if [ "${STATE}" = "healthy" ]; then
+              break
+            fi
+            sleep 5
+          done
+          test "${STATE}" = "healthy"
+          aws s3 rm "s3://${S3_BUCKET}/${S3_KEY}" --region "${AWS_REGION}"
