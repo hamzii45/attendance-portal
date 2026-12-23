@@ -71,8 +71,19 @@ jobs:
             --region "${AWS_REGION}" \
             --target-group-arn "${TG_ARN}" \
             --targets "Id=${EC2_INSTANCE_ID},Port=3000"
-          aws elbv2 wait target-healthy \
-            --region "${AWS_REGION}" \
-            --target-group-arn "${TG_ARN}" \
-            --targets "Id=${EC2_INSTANCE_ID},Port=3000"
+          for i in $(seq 1 24); do
+            STATE=$(aws elbv2 describe-target-health \
+              --region "${AWS_REGION}" \
+              --target-group-arn "${TG_ARN}" \
+              --targets "Id=${EC2_INSTANCE_ID},Port=3000" \
+              --query 'TargetHealthDescriptions[0].TargetHealth.State' \
+              --output text)
+            echo "Target state: ${STATE}"
+            if [ "${STATE}" = "healthy" ]; then
+              break
+            fi
+            sleep 5
+          done
+          test "${STATE}" = "healthy"
           aws s3 rm "s3://${S3_BUCKET}/${S3_KEY}" --region "${AWS_REGION}"
+
