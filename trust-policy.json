@@ -1,0 +1,24 @@
+﻿{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::291751120693:oidc-provider/token.actions.githubusercontent.com"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
+        },
+        "StringLike": {
+          "token.actions.githubusercontent.com:sub": [
+            "repo:hamzii45/attendance-portal:*",
+            "repo:hamzii45@124032854/attendance-portal@1498866870:ref:refs/heads/main",
+            "repo:hamzii45@*@attendance-portal@*:*"
+          ]
+        }
+      }
+    }
+  ]
+}
