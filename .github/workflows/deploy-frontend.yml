@@ -32,25 +32,23 @@ jobs:
       - name: Configure AWS credentials via OIDC
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::<ACCOUNT_ID>:role/<GITHUB_OIDC_FRONTEND_ROLE>
+          role-to-assume: ${{ secrets.AWS_OIDC_FRONTEND_ROLE_ARN }}
           aws-region: ap-southeast-2
 
       - name: Stage build artifact in S3
+        env:
+          ARTIFACT_BUCKET: ${{ secrets.ARTIFACT_BUCKET }}
         run: |
-          aws s3 sync frontend/dist/ s3://<ARTIFACT_BUCKET>/attendance-frontend/ --delete
+          aws s3 sync frontend/build/ "s3://${ARTIFACT_BUCKET}/attendance-frontend/" --delete
 
       - name: Sync to Web Proxy EC2 via SSM
+        env:
+          ARTIFACT_BUCKET: ${{ secrets.ARTIFACT_BUCKET }}
         run: |
           CMD_ID=$(aws ssm send-command \
             --instance-ids "i-0135fb849a67c2071" \
             --document-name "AWS-RunShellScript" \
-            --parameters 'commands=[
-              "set -euo pipefail",
-              "aws s3 sync s3://<ARTIFACT_BUCKET>/attendance-frontend/ /var/www/attendance-frontend/ --delete",
-              "chown -R www-data:www-data /var/www/attendance-frontend",
-              "chmod -R 755 /var/www/attendance-frontend",
-              "nginx -t && systemctl reload nginx"
-            ]' \
+            --parameters "{\"commands\":[\"set -euo pipefail\",\"aws s3 sync s3://${ARTIFACT_BUCKET}/attendance-frontend/ /var/www/attendance-frontend/ --delete\",\"chown -R www-data:www-data /var/www/attendance-frontend\",\"chmod -R 755 /var/www/attendance-frontend\",\"nginx -t && systemctl reload nginx\"]}" \
             --query "Command.CommandId" \
             --output text)
           aws ssm wait command-executed --command-id "$CMD_ID" --instance-id "i-0135fb849a67c2071"
