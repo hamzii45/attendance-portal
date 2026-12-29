@@ -1,0 +1,3 @@
+﻿build=cicd-verify-hamza-dep-2026-12-30
+target=attendance-backend-asg
+rds=attendance-postgres-rds.c3msae22y7oy.ap-southeast-2.rds.amazonaws.com
